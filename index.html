@@ -124,7 +124,7 @@ input.nm[data-id]{border-style:dashed;border-color:var(--ac);width:100%;max-widt
 const KEY='coc-tracker-v1';
 let S={accounts:{},names:{},sel:'all'};
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-const save=()=>{try{S._rev=Date.now();localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(window.__sync)window.__sync()};
+const save=quiet=>{try{if(!quiet){S._rev=Date.now();localStorage.setItem('coc-dirty','1')}localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(!quiet&&window.__sync)window.__sync()};
 window.__getS=()=>S;
 window.__apply=r=>{const keep={sel:S.sel,allTab:S.allTab,hideDone:S.hideDone};S=Object.assign({accounts:{},names:{}},r,keep);if(S.sel!=='all'&&!S.accounts[S.sel])S.sel='all';try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render()};
 
@@ -164,7 +164,7 @@ function eff(u,a){let T=u.start,W=(u.end0??u.end)-T;if(!(W>0))return u.end0??u.e
 const U=a=>[...a.ups,...(a.manual||[])].map(u=>{const b=u.end0??u.end,e=Math.round(eff(u,a));return {...u,end:e,end0:b,saved:b-e,helped:(a.potions||[]).some(p=>p.target&&p.target===(u.uid||u.id)&&p.end>Date.now())}});
 const fd=t=>{const d=new Date(t),n=new Date(),dd=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5);return (dd===0?'Today':dd===1?'Tomorrow':dd===-1?'Yesterday':d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'}))+' · '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
 const LISTS={buildings:['Army Camp','Town Hall','Elixir Collector','Elixir Storage','Gold Mine','Gold Storage','Barracks','Laboratory','Cannon','Archer Tower','Wall','Wizard Tower','Air Defense','Mortar','Clan Castle','Builder’s Hut','Hidden Tesla','Spell Factory','X-Bow','Dark Elixir Drill','Dark Elixir Storage','Dark Barracks','Inferno Tower','Air Sweeper','Dark Spell Factory','Eagle Artillery','Bomb Tower','Workshop','B.O.B’s Hut','Scattershot','Pet House','Blacksmith','Hero Hall','Spell Tower','Monolith','Multi-Gear Tower','Sour Elixir Cauldron','Multi-Archer Tower','Ricochet Cannon','Revenge Tower','Firespitter','Helper Hut','Crafting Station','Super Wizard Tower'],heroes:['Barbarian King','Archer Queen','Minion Prince','Grand Warden','Royal Champion','Dragon Duke','Battle Machine','Battle Copter'],spells:['Lightning','Healing','Rage','Jump','Freeze','Clone','Invisibility','Recall','Revive','Totem','Poison','Earthquake','Haste','Skeleton','Bat','Overgrowth','Ice Block','Angry'].map(s=>s+' Spell'),pets:['L.A.S.S.I','Mighty Yak','Electro Owl','Unicorn','Phoenix','Poison Lizard','Diggy','Frosty','Spirit Fox','Angry Jelly','Sneezy','Greedy Raven']};
-function sync(){S.hist=S.hist||{};let ch=false;const now=Date.now(),cut=now-3*864e5;Object.values(S.accounts).forEach(a=>U(a).forEach(u=>{if(u.end>now||u.end<cut)return;const k=a.tag+'|'+u.id+'|'+Math.round(u.end/6e4);if(!S.hist[k]){S.hist[k]={key:k,acc:a.tag,name:u.m?u.name:nameOf(u.id,u.sec),sec:u.sec,end:u.end,seen:false};ch=true}}));for(const k of Object.keys(S.hist)){if(S.hist[k].end<cut){delete S.hist[k];ch=true}}if(ch)save();return ch}
+function sync(){S.hist=S.hist||{};let ch=false;const now=Date.now(),cut=now-3*864e5;Object.values(S.accounts).forEach(a=>U(a).forEach(u=>{if(u.end>now||u.end<cut)return;const k=a.tag+'|'+u.id+'|'+Math.round(u.end/6e4);if(!S.hist[k]){S.hist[k]={key:k,acc:a.tag,name:u.m?u.name:nameOf(u.id,u.sec),sec:u.sec,end:u.end,seen:false};ch=true}}));for(const k of Object.keys(S.hist)){if(S.hist[k].end<cut){delete S.hist[k];ch=true}}if(ch)save(true);return ch}
 const dur=s=>{let t=0;String(s).replace(/(\d+(?:\.\d+)?)\s*(d|h|m|s)/gi,(_,n,u)=>{t+={d:864e5,h:36e5,m:6e4,s:1e3}[u.toLowerCase()]*n});return t};
 const nameOf=(id,sec)=>S.names[id]||N[id]||`${SEC[sec]||sec} #${id}`;
 
@@ -317,21 +317,30 @@ const merge=(a,b)=>{const m={...b,accounts:{...(b.accounts||{})},names:{...(b.na
   for(const [t,ac] of Object.entries(a.accounts||{})){const o=m.accounts[t];if(!o||(ac.exported||0)>(o.exported||0))m.accounts[t]=ac}
   for(const [k,h] of Object.entries(a.hist||{})){const o=m.hist[k];m.hist[k]=o?{...h,...o,seen:!!(h.seen||o.seen)}:h}
   m._rev=Date.now();return m};
-const push=()=>{if(!db||!code)return;setDoc(doc(db,'sync',code),{data:JSON.stringify(window.__getS()),updated:Date.now()}).then(()=>st('Synced '+new Date().toLocaleTimeString())).catch(e=>st('Could not save: '+(e.code||e.message)))};
+const LS=k=>{try{return localStorage.getItem(k)}catch(e){return null}},SS=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const mine=new Set();
+const push=()=>{if(!db||!code)return;const snapRev=window.__getS()._rev||0;mine.add(snapRev);setDoc(doc(db,'sync',code),{data:JSON.stringify(window.__getS()),updated:Date.now()}).then(()=>{SS('coc-seenrev',String(snapRev));if((window.__getS()._rev||0)===snapRev)SS('coc-dirty','0');st('Synced '+new Date().toLocaleTimeString())}).catch(e=>st('Could not save: '+(e.code||e.message)))};
 window.__sync=()=>{if(!db||!code)return;clearTimeout(timer);timer=setTimeout(push,600)};
 function connect(c){
   c=c.trim();if(c.length<20){st('Code must be at least 20 characters.');return}
-  if(unsub)unsub();code=c;first=localStorage.getItem(DK)!==c;
-  try{localStorage.setItem(CK,c)}catch(e){}
+  if(unsub)unsub();
+  if(LS(CK)&&LS(CK)!==c)SS('coc-seenrev','0');
+  code=c;first=LS(DK)!==c;SS(CK,c);
   st('Connecting\u2026');
   unsub=onSnapshot(doc(db,'sync',code),snap=>{
-    const L=window.__getS();
-    if(!snap.exists()){push();try{localStorage.setItem(DK,code)}catch(e){}return}
-    const r=JSON.parse(snap.data().data);
-    if(first){first=false;try{localStorage.setItem(DK,code)}catch(e){}window.__apply(merge(L,r));push();st('Connected and merged '+new Date().toLocaleTimeString());return}
-    if((r._rev||0)>(L._rev||0)){window.__apply(r);st('Updated from cloud '+new Date().toLocaleTimeString())}
-    else if((r._rev||0)<(L._rev||0)){push()}
-    else st('Synced '+new Date().toLocaleTimeString());
+    if(snap.metadata&&snap.metadata.hasPendingWrites)return;
+    const L=window.__getS(),t=new Date().toLocaleTimeString();
+    if(!snap.exists()){SS(DK,code);SS('coc-dirty','1');push();return}
+    const r=JSON.parse(snap.data().data),rr=r._rev||0,seen=+LS('coc-seenrev')||0,dirty=LS('coc-dirty')==='1';
+    if(mine.has(rr)){if(rr>seen)SS('coc-seenrev',String(rr));first=false;SS(DK,code);return}
+    if(first){first=false;SS(DK,code);
+      if(!Object.keys(L.accounts||{}).length){window.__apply(r);SS('coc-seenrev',String(rr));SS('coc-dirty','0');st('Connected '+t);return}
+      SS('coc-dirty','1');window.__apply(merge(L,r));push();st('Connected and merged '+t);return}
+    if(rr>seen){
+      if(!dirty){window.__apply(r);SS('coc-seenrev',String(rr));st('Updated from cloud '+t)}
+      else{window.__apply(merge(L,r));push();st('Merged with cloud '+t)}
+    }else if(dirty){push()}
+    else st('Synced '+t);
   },e=>st('Sync error: '+(e.code||e.message)+' (check your Firestore rules)'));
 }
 if(!FIREBASE_CONFIG.apiKey||FIREBASE_CONFIG.apiKey.startsWith('PASTE')){st('Setup needed: paste your Firebase config into the FIREBASE_CONFIG block in this file.');$('syb').disabled=true;$('syg').disabled=true}
